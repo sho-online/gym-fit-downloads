@@ -54,6 +54,28 @@ jobs:
           $bmp.Save("$PWD\shot-2-app.png")
           Get-Process msedge -ErrorAction SilentlyContinue | Select-Object -First 3 ProcessName,MainWindowTitle | Format-Table
 
+      - name: Portable admin panel (no install)
+        shell: pwsh
+        run: |
+          Write-Host "== run portable exe (no installer, no shortcuts, no registry) =="
+          $before = (Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk).Count
+          $regBefore = Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GymFitAdmin"
+          $p = Start-Process -FilePath ".\GymFit-Admin-Portable.exe" -PassThru
+          Start-Sleep -Seconds 16
+          $after = (Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk).Count
+          $regAfter = Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GymFitAdmin"
+          Write-Host "desktop shortcuts before=$before after=$after"
+          Write-Host "registry key before=$regBefore after=$regAfter"
+          Write-Host "app folder: " (Test-Path (Join-Path $env:LOCALAPPDATA "GymFitAdmin"))
+          if ($after -ne $before) { Write-Host "FAIL: created a shortcut"; exit 1 }
+          if ($regAfter) { Write-Host "FAIL: wrote registry"; exit 1 }
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\shot-3-admin.png")
+
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots
@@ -66,4 +88,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "v1.0.${{ github.run_number }}"
-          gh release create $tag "GymFit-Setup.exe" --title "GYM FIT $tag" --notes "مثبت شو جيم فِت — ويندوز" --latest
+          gh release create $tag "GymFit-Setup.exe" "GymFit-Admin-Portable.exe" --title "GYM FIT $tag" --notes "مثبت شو جيم فِت + لوحة التراخيص المحمولة" --latest
