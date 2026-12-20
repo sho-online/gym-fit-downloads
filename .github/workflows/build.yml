@@ -25,11 +25,14 @@ jobs:
       - name: Build native shell (MSVC, WebView2 embedded)
         shell: pwsh
         run: |
-          $vs = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          if (!(Test-Path $vs)) { $vs = "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" }
-          if (!(Test-Path $vs)) { $vs = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" }
-          Write-Host "using $vs"
-          cmd /c "`"$vs`" && rc /nologo /fo app.res launcher.rc && cl /nologo /O2 /MT /DUNICODE /D_UNICODE wvapp.c app.res /link /SUBSYSTEM:WINDOWS /OUT:GymFit.exe user32.lib ole32.lib oleaut32.lib shell32.lib advapi32.lib gdi32.lib WebView2LoaderStatic.lib"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Write-Host "vs=$vsPath"
+          $env:VSDEVCMD = Join-Path $vsPath "Common7\Tools\VsDevCmd.bat"
+          Write-Host "devcmd=$env:VSDEVCMD exists=$(Test-Path $env:VSDEVCMD)"
+          cmd /c build-shell.bat 2>&1 | Tee-Object -FilePath build.log
+          Write-Host "== log tail =="
+          Get-Content build.log -Tail 20
           if (!(Test-Path GymFit.exe)) { Write-Host "BUILD FAILED"; exit 1 }
           Get-Item GymFit.exe | Select-Object Name,Length
 
