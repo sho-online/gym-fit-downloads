@@ -13,6 +13,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Get WebView2 SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40" -OutFile wv2.zip
+          Expand-Archive wv2.zip -DestinationPath wv2 -Force
+          Copy-Item wv2\build\native\include\WebView2.h .
+          Copy-Item wv2\build\native\include\WebView2EnvironmentOptions.h .
+          Copy-Item wv2\build\native\x64\WebView2LoaderStatic.lib .
+
+      - name: Build native shell (MSVC, WebView2 embedded)
+        shell: pwsh
+        run: |
+          $vs = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if (!(Test-Path $vs)) { $vs = "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" }
+          if (!(Test-Path $vs)) { $vs = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" }
+          Write-Host "using $vs"
+          cmd /c "`"$vs`" && rc /nologo /fo app.res launcher.rc && cl /nologo /O2 /MT /DUNICODE /D_UNICODE wvapp.c app.res /link /SUBSYSTEM:WINDOWS /OUT:GymFit.exe user32.lib ole32.lib oleaut32.lib shell32.lib advapi32.lib gdi32.lib WebView2LoaderStatic.lib"
+          if (!(Test-Path GymFit.exe)) { Write-Host "BUILD FAILED"; exit 1 }
+          Get-Item GymFit.exe | Select-Object Name,Length
+
+      - name: Run shell and screenshot (no browser chrome)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath ".\GymFit.exe" -PassThru
+          Start-Sleep -Seconds 25
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\shot-4-shell.png")
+          Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object ProcessName,MainWindowTitle | Format-Table
+
       - name: Install app (silent, headless-safe)
         shell: pwsh
         run: |
