@@ -36,6 +36,16 @@ jobs:
           if (!(Test-Path GymFit.exe)) { Write-Host "BUILD FAILED"; exit 1 }
           Get-Item GymFit.exe | Select-Object Name,Length
 
+      - name: Install Arabic fonts (so the caption renders like a real Windows)
+        shell: pwsh
+        run: |
+          try {
+            Add-WindowsCapability -Online -Name "Language.Fonts.Arab~~~und-ARAB~0.0.1.0" -ErrorAction Stop | Out-Null
+            Write-Host "arabic fonts installed"
+          } catch { Write-Host "capability failed: $_" }
+          $f = Get-ChildItem C:\Windows\Fonts -Filter *.ttf | Where-Object { $_.Name -match "tahoma|segoeui|arial" } | Select-Object -First 3 Name
+          $f | Format-Table
+
       - name: Run shell and screenshot (no browser chrome)
         shell: pwsh
         run: |
