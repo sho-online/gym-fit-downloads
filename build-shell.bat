@@ -1,5 +1,5 @@
 @echo off
-call "%VSDEVCMD%" >nul
+call "%VSDEVCMD%" -arch=amd64 -host_arch=amd64 >nul
 echo == rc ==
 rc /nologo /fo app.res launcher.rc
 if errorlevel 1 exit /b 2
