@@ -1,6 +1,7 @@
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
+#include <windowsx.h>
 #include <shlobj.h>
 #include <stdio.h>
 #include "WebView2.h"
@@ -11,6 +12,54 @@ static ICoreWebView2Controller *g_ctrl = NULL;
 static ICoreWebView2 *g_web = NULL;
 static HWND g_hwnd = NULL;
 static int g_ready = 0;
+static int g_max = 0;
+static int g_hot = 0; /* 0 none, 1 min, 2 max, 3 close */
+#define BAR_H 40
+#define BTN_W 46
+
+static void btn_rects(HWND h, RECT *mn, RECT *mx, RECT *cl) {
+    RECT rc; GetClientRect(h, &rc);
+    /* RTL: buttons on the left */
+    cl->left = 0; cl->right = BTN_W; cl->top = 0; cl->bottom = BAR_H;
+    mx->left = BTN_W; mx->right = BTN_W * 2; mx->top = 0; mx->bottom = BAR_H;
+    mn->left = BTN_W * 2; mn->right = BTN_W * 3; mn->top = 0; mn->bottom = BAR_H;
+}
+
+static void draw_bar(HWND h, HDC dc) {
+    RECT rc; GetClientRect(h, &rc);
+    RECT bar = { 0, 0, rc.right, BAR_H };
+    HBRUSH bg = CreateSolidBrush(RGB(13, 13, 15));
+    FillRect(dc, &bar, bg);
+    DeleteObject(bg);
+    /* خط فاصل */
+    HPEN pen = CreatePen(PS_SOLID, 1, RGB(38, 38, 44));
+    HGDIOBJ op = SelectObject(dc, pen);
+    MoveToEx(dc, 0, BAR_H - 1, NULL); LineTo(dc, rc.right, BAR_H - 1);
+    SelectObject(dc, op); DeleteObject(pen);
+    /* الأيقونة */
+    HICON ic = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), IMAGE_ICON, 22, 22, LR_DEFAULTCOLOR);
+    if (ic) { DrawIconEx(dc, rc.right - 34, 9, ic, 22, 22, 0, NULL, DI_NORMAL); DestroyIcon(ic); }
+    /* الاسم */
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(240, 240, 243));
+    HFONT f = CreateFontW(-15, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
+    HGDIOBJ old = SelectObject(dc, f);
+    RECT tr = { 10, 0, rc.right - 44, BAR_H };
+    DrawTextW(dc, APP_TITLE, -1, &tr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_RTLREADING);
+    /* الأزرار */
+    RECT mn, mx, cl; btn_rects(h, &mn, &mx, &cl);
+    const wchar_t *glyphs[3] = { L"\u2014", L"\u25A1", L"\u2715" };
+    for (int i = 0; i < 3; i++) {
+        RECT r = i == 0 ? mn : (i == 1 ? mx : cl);
+        if (g_hot == i + 1) {
+            HBRUSH hb = CreateSolidBrush(i == 2 ? RGB(196, 18, 38) : RGB(38, 38, 44));
+            FillRect(dc, &r, hb); DeleteObject(hb);
+        }
+        SetTextColor(dc, RGB(226, 226, 230));
+        DrawTextW(dc, glyphs[i], -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+    SelectObject(dc, old); DeleteObject(f);
+}
 
 static void resize_webview(void) {
     if (!g_ctrl) return;
@@ -82,12 +131,46 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (FAILED(hr)) MessageBoxW(h, L"WebView2 Runtime مش موجود على الجهاز.", APP_TITLE, MB_OK | MB_ICONERROR | MB_RTLREADING);
         return 0;
     }
-    case WM_SIZE: resize_webview(); return 0;
+    case WM_NCCALCSIZE:
+        if (w) return 0;
+        break;
+    case WM_NCPAINT: return 0;
+    case WM_NCHITTEST: {
+        POINT p = { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
+        ScreenToClient(h, &p);
+        RECT rc; GetClientRect(h, &rc);
+        RECT mn, mx, cl; btn_rects(h, &mn, &mx, &cl);
+        if (PtInRect(&mn, p) || PtInRect(&mx, p) || PtInRect(&cl, p)) return HTCLIENT;
+        if (p.y >= 0 && p.y < BAR_H) return HTCAPTION;
+        return HTCLIENT;
+    }
+    case WM_MOUSEMOVE: {
+        POINT p = { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
+        RECT mn, mx, cl; btn_rects(h, &mn, &mx, &cl);
+        int hot = 0;
+        if (PtInRect(&mn, p)) hot = 1; else if (PtInRect(&mx, p)) hot = 2; else if (PtInRect(&cl, p)) hot = 3;
+        if (hot != g_hot) { g_hot = hot; InvalidateRect(h, NULL, FALSE); }
+        TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, h, 0 };
+        TrackMouseEvent(&tme);
+        return 0;
+    }
+    case WM_MOUSELEAVE: if (g_hot) { g_hot = 0; InvalidateRect(h, NULL, FALSE); } return 0;
+    case WM_LBUTTONDOWN: {
+        POINT p = { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
+        RECT mn, mx, cl; btn_rects(h, &mn, &mx, &cl);
+        if (PtInRect(&cl, p)) { PostMessageW(h, WM_CLOSE, 0, 0); return 0; }
+        if (PtInRect(&mx, p)) { ShowWindow(h, IsZoomed(h) ? SW_RESTORE : SW_MAXIMIZE); return 0; }
+        if (PtInRect(&mn, p)) { ShowWindow(h, SW_MINIMIZE); return 0; }
+        SendMessageW(h, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+        return 0;
+    }
+    case WM_SIZE: resize_webview(); InvalidateRect(h, NULL, FALSE); return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps);
         RECT rc; GetClientRect(h, &rc);
         HBRUSH b = CreateSolidBrush(RGB(10,10,12));
         FillRect(dc, &rc, b); DeleteObject(b);
+        draw_bar(h, dc);
         if (!g_ready) {
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, RGB(244,244,245));
