@@ -48,13 +48,17 @@ jobs:
           $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$PWD\shot-4-shell.png")
           Get-Process | Where-Object { $_.MainWindowTitle } | Select-Object ProcessName,MainWindowTitle | Format-Table
+          Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
 
       - name: Install app (silent, headless-safe)
         shell: pwsh
         run: |
           Write-Host "== before =="
+          Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
           $dir = Join-Path $env:LOCALAPPDATA "GymFit"
-          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
           $p = Start-Process -FilePath ".\GymFit-Setup.exe" -PassThru
           Start-Sleep -Seconds 8
           Get-Process | Where-Object { $_.ProcessName -like "*GymFit*" } | Select-Object ProcessName,Id | Format-Table
