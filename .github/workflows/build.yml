@@ -1,0 +1,69 @@
+name: build-and-test
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install app (silent, headless-safe)
+        shell: pwsh
+        run: |
+          Write-Host "== before =="
+          $dir = Join-Path $env:LOCALAPPDATA "GymFit"
+          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+          $p = Start-Process -FilePath ".\GymFit-Setup.exe" -PassThru
+          Start-Sleep -Seconds 8
+          Get-Process | Where-Object { $_.ProcessName -like "*GymFit*" } | Select-Object ProcessName,Id | Format-Table
+          Write-Host "== files =="
+          if (Test-Path $dir) { Get-ChildItem $dir | Select-Object Name,Length | Format-Table } else { Write-Host "MISSING DIR"; exit 1 }
+          Write-Host "== shortcuts =="
+          $d = [Environment]::GetFolderPath('Desktop')
+          $s = [Environment]::GetFolderPath('Programs')
+          Get-ChildItem $d -Filter *.lnk | Select-Object Name
+          Get-ChildItem $s -Filter *.lnk | Select-Object Name
+          Write-Host "== registry =="
+          $k = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GymFit"
+          if (Test-Path $k) { Get-ItemProperty $k | Select-Object DisplayName,DisplayVersion,DisplayIcon,UninstallString | Format-List } else { Write-Host "MISSING REG"; exit 1 }
+          Write-Host "== screenshot: installer window =="
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\shot-1-installer.png")
+
+      - name: Run the app window
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA "GymFit"
+          Start-Process -FilePath (Join-Path $dir "GymFit.exe")
+          Start-Sleep -Seconds 18
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\shot-2-app.png")
+          Get-Process msedge -ErrorAction SilentlyContinue | Select-Object -First 3 ProcessName,MainWindowTitle | Format-Table
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shot-*.png
+
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v1.0.${{ github.run_number }}"
+          gh release create $tag "GymFit-Setup.exe" --title "GYM FIT $tag" --notes "مثبت شو جيم فِت — ويندوز" --latest
