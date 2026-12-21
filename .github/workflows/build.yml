@@ -46,7 +46,7 @@ jobs:
           $cab = Get-Item wv2fixed.cab
           Write-Host "cab bytes: $($cab.Length)"
           $magic = [System.Text.Encoding]::ASCII.GetBytes("GYMFITPAYLOAD01`0")
-          foreach ($exe in @("GymFit-Setup.exe","GymFit-Admin-Portable.exe")) {
+          foreach ($exe in @("GymFit-Setup.exe")) {
             Copy-Item $exe "$exe.base" -Force
             $out = [System.IO.File]::Create((Resolve-Path $exe))
             $src = [System.IO.File]::OpenRead((Resolve-Path "$exe.base"))
