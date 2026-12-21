@@ -184,9 +184,12 @@ jobs:
           $g = [System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$PWD\shot-7-desktop.png")
-          $crop = New-Object System.Drawing.Bitmap 240, 240
+          # زووم ٣x على الاختصار
+          $crop = New-Object System.Drawing.Bitmap 660, 420
           $gc = [System.Drawing.Graphics]::FromImage($crop)
-          $gc.DrawImage($bmp, (New-Object System.Drawing.Rectangle 0,0,240,240), (New-Object System.Drawing.Rectangle 0,0,240,240), [System.Drawing.GraphicsUnit]::Pixel)
+          $gc.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+          $gc.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+          $gc.DrawImage($bmp, (New-Object System.Drawing.Rectangle 0,0,660,420), (New-Object System.Drawing.Rectangle 0,450,220,140), [System.Drawing.GraphicsUnit]::Pixel)
           $crop.Save("$PWD\shot-8-shortcut.png")
           $gc.Dispose(); $crop.Dispose(); $g.Dispose(); $bmp.Dispose()
           Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | Select-Object Name,Length | Format-Table
