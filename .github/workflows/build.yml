@@ -171,6 +171,26 @@ jobs:
           Get-Process msedge -ErrorAction SilentlyContinue | Select-Object -First 3 ProcessName,MainWindowTitle | Format-Table
           Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
 
+      - name: Desktop shortcut + icon on real Windows
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 1
+          try { (New-Object -ComObject Shell.Application).ToggleDesktop() } catch { Write-Host "toggle failed" }
+          Start-Sleep -Seconds 2
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\shot-7-desktop.png")
+          $crop = New-Object System.Drawing.Bitmap 240, 240
+          $gc = [System.Drawing.Graphics]::FromImage($crop)
+          $gc.DrawImage($bmp, (New-Object System.Drawing.Rectangle 0,0,240,240), (New-Object System.Drawing.Rectangle 0,0,240,240), [System.Drawing.GraphicsUnit]::Pixel)
+          $crop.Save("$PWD\shot-8-shortcut.png")
+          $gc.Dispose(); $crop.Dispose(); $g.Dispose(); $bmp.Dispose()
+          Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | Select-Object Name,Length | Format-Table
+
       - name: Portable admin panel (no install, no browser chrome)
         shell: pwsh
         run: |
