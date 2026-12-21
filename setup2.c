@@ -556,6 +556,11 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         break;
     }
+    case WM_KEYDOWN:
+        if (w == VK_RETURN) { if (btn_visible(ID_PRIMARY)) click(ID_PRIMARY); return 0; }
+        if (w == VK_ESCAPE) { if (btn_visible(ID_CANCEL)) click(ID_CANCEL); return 0; }
+        if (w == VK_BACK) { if (btn_visible(ID_BACK)) click(ID_BACK); return 0; }
+        return 0;
     case WM_CLOSE:
         if (g_installing) return 0;
         DestroyWindow(h);
@@ -592,6 +597,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show) {
     g_hwnd = CreateWindowExW(0, L"GymFitSetup2", L"تثبيت شو جيم فِت", WS_POPUP,
         x, y, CW, CH + TITLE_H, NULL, NULL, hInst, NULL);
     ShowWindow(g_hwnd, SW_SHOW);
+    SetForegroundWindow(g_hwnd);
+    SetFocus(g_hwnd);
     UpdateWindow(g_hwnd);
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }

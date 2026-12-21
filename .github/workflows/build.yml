@@ -87,14 +87,16 @@ jobs:
           Write-Host "wizard window: $($r.L),$($r.T) - $($r.R),$($r.B) client origin=$($o.X),$($o.Y) title=$($p.MainWindowTitle)"
           Shot "shot-1-welcome.png"
 
-          # التالي -> مكان التثبيت
-          Click ($o.X + 92) ($o.Y + 482)
-          Start-Sleep -Milliseconds 600
+          # التالي -> مكان التثبيت (بالكيبورد)
+          [W]::SetForegroundWindow($h) | Out-Null
+          Start-Sleep -Milliseconds 300
+          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+          Start-Sleep -Milliseconds 700
           Shot "shot-2-location.png"
 
           # تثبيت -> التقدم
-          Click ($o.X + 92) ($o.Y + 482)
-          Start-Sleep -Milliseconds 700
+          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+          Start-Sleep -Milliseconds 600
           Shot "shot-3-progress.png"
 
           # استنى صفحة الخلاصة
@@ -108,6 +110,8 @@ jobs:
           Start-Sleep -Seconds 1
           Shot "shot-4-finish.png"
 
+          Write-Host "== setup log =="
+          if (Test-Path setup-log.txt) { Get-Content setup-log.txt }
           Write-Host "== installed files =="
           if (Test-Path $dir) { Get-ChildItem $dir | Select-Object Name,Length | Format-Table } else { Write-Host "MISSING DIR"; exit 1 }
           $d = [Environment]::GetFolderPath('Desktop')
@@ -120,7 +124,9 @@ jobs:
           if (Test-Path $k) { Get-ItemProperty $k | Select-Object DisplayName,DisplayVersion,InstallLocation,UninstallString | Format-List } else { Write-Host "MISSING REG"; exit 1 }
 
           # إنهاء -> البرنامج يفتح
-          Click ($o.X + 92) ($o.Y + 482)
+          [W]::SetForegroundWindow($h) | Out-Null
+          Start-Sleep -Milliseconds 300
+          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
           Start-Sleep -Seconds 3
           Write-Host "== processes after finish =="
           Get-Process | Where-Object { $_.ProcessName -like "*GymFit*" } | Select-Object ProcessName,Id | Format-Table
@@ -169,9 +175,12 @@ jobs:
           Stop-Process -Name GymFit-Admin-Portable -Force -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: screenshots
-          path: shot-*.png
+          path: |
+            shot-*.png
+            setup-log.txt
 
       - name: Release
         if: github.ref == 'refs/heads/main'
