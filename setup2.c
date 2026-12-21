@@ -360,6 +360,7 @@ static int make_shortcut(const wchar_t *lnk, const wchar_t *target, const wchar_
 
 static DWORD WINAPI install_thread(LPVOID p) {
     (void)p;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);   /* الاختصارات محتاجة COM على نفس الثريد */
     wchar_t exe[MAX_PATH], une[MAX_PATH], ico[MAX_PATH], lnk[MAX_PATH], desk[MAX_PATH], sm[MAX_PATH], self[MAX_PATH], src[MAX_PATH];
     CreateDirectoryW(g_dir, NULL);
     _snwprintf(exe, MAX_PATH, L"%s\\GymFit.exe", g_dir); exe[MAX_PATH - 1] = 0;
@@ -371,6 +372,7 @@ static DWORD WINAPI install_thread(LPVOID p) {
     if (!write_blob(exe, launcher_data, launcher_end)) {
         wcscpy(g_err, L"مش قادر أكتب ملف البرنامج في المكان ده. جرّب مكان تاني.");
         PostMessageW(g_hwnd, WM_STEP, 99, 0);
+        CoUninitialize();
         return 0;
     }
     write_blob(une, uninst_data, uninst_end);
@@ -382,7 +384,8 @@ static DWORD WINAPI install_thread(LPVOID p) {
     PostMessageW(g_hwnd, WM_STEP, 1, 0);
 
     /* 2: الاختصارات */
-    if (desktop_dir(desk)) {
+    logf_("shortcuts: desktop=%d programs=%d", desktop_dir(desk), programs_dir(sm));
+    if (desk[0]) {
         _snwprintf(lnk, MAX_PATH, L"%s\\شو جيم فِت.lnk", desk); lnk[MAX_PATH - 1] = 0;
         if (!make_shortcut(lnk, exe, ico, g_dir)) {
             _snwprintf(lnk, MAX_PATH, L"%s\\GymFit.lnk", desk); lnk[MAX_PATH - 1] = 0;
@@ -420,6 +423,7 @@ static DWORD WINAPI install_thread(LPVOID p) {
     wcscpy(g_exe, exe);
     Sleep(500);
     PostMessageW(g_hwnd, WM_STEP, 3, 0);
+    CoUninitialize();
     return 0;
 }
 

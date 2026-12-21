@@ -132,9 +132,12 @@ jobs:
           if (Test-Path $dir) { Get-ChildItem $dir | Select-Object Name,Length | Format-Table } else { Write-Host "MISSING DIR"; exit 1 }
           $d = [Environment]::GetFolderPath('Desktop')
           $s = [Environment]::GetFolderPath('Programs')
-          Write-Host "== shortcuts =="
+          Write-Host "== shortcuts (desktop) =="
           Get-ChildItem $d -Filter *.lnk | Select-Object Name
+          Write-Host "== shortcuts (start menu) =="
           Get-ChildItem $s -Filter *.lnk | Select-Object Name
+          $dsc = Join-Path $d "شو جيم فِت.lnk"
+          Write-Host "desktop shortcut exists: $(Test-Path $dsc)"
           Write-Host "== registry =="
           $k = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GymFit"
           if (Test-Path $k) { Get-ItemProperty $k | Select-Object DisplayName,DisplayVersion,InstallLocation,UninstallString | Format-List } else { Write-Host "MISSING REG"; exit 1 }
@@ -157,8 +160,7 @@ jobs:
           Start-Sleep -Seconds 30
           $p.Refresh()
           Write-Host "app title: $($p.MainWindowTitle)"
-          [W]::ShowWindow($p.MainWindowHandle, 3) | Out-Null
-          [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+          try { (New-Object -ComObject WScript.Shell).AppActivate($p.Id) | Out-Null } catch {}
           Start-Sleep -Seconds 2
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
