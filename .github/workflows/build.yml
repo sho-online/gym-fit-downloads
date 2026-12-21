@@ -199,12 +199,21 @@ jobs:
         env:
           GYM_TEST_SERIAL: SHO-7EJ4-VQ7K-RVGE
         run: |
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222 --remote-allow-origins=*"
           $env:PUPPETEER_SKIP_DOWNLOAD = "1"
           Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 2
           $p = Start-Process -FilePath (Join-Path $env:LOCALAPPDATA "GymFit\GymFit.exe") -PassThru
-          Start-Sleep -Seconds 25
+          Start-Sleep -Seconds 20
+          Write-Host "== webview2 processes =="
+          Get-CimInstance Win32_Process -Filter "Name like '%msedgewebview2%'" | Select-Object -First 3 ProcessId,CommandLine | Format-List
+          Write-Host "== port 9222 =="
+          for ($i=0; $i -lt 12; $i++) {
+            $c = Get-NetTCPConnection -LocalPort 9222 -ErrorAction SilentlyContinue
+            if ($c) { Write-Host "LISTENING after $($i*3)s"; break }
+            Start-Sleep -Seconds 3
+          }
+          Get-NetTCPConnection -LocalPort 9222 -ErrorAction SilentlyContinue | Select-Object -First 3 LocalAddress,LocalPort,State | Format-Table
           npm i puppeteer-core@21 --no-audit --no-fund --silent 2>&1 | Select-Object -Last 2
           node walk-win.js
           if (!(Test-Path walk-win.json)) { Write-Host "WALK FAILED"; exit 1 }
