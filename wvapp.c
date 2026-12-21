@@ -6,8 +6,17 @@
 #include <stdio.h>
 #include "WebView2.h"
 
-static const wchar_t *APP_URL = L"https://gym-fit.nada3tia-1100.workers.dev";
-static const wchar_t *APP_TITLE = L"شو جيم فيت — إدارة الجيم";
+#ifndef APP_URL_DEF
+#define APP_URL_DEF L"https://gym-fit.nada3tia-1100.workers.dev"
+#endif
+#ifndef APP_TITLE_DEF
+#define APP_TITLE_DEF L"شو جيم فيت — إدارة الجيم"
+#endif
+#ifndef APP_CLASS_DEF
+#define APP_CLASS_DEF L"GymFitShell"
+#endif
+static const wchar_t *APP_URL = APP_URL_DEF;
+static const wchar_t *APP_TITLE = APP_TITLE_DEF;
 #define BAR_H 40
 static ICoreWebView2Controller *g_ctrl = NULL;
 static ICoreWebView2 *g_web = NULL;
@@ -166,6 +175,18 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         SendMessageW(h, WM_NCLBUTTONDOWN, HTCAPTION, 0);
         return 0;
     }
+    case WM_GETMINMAXINFO: {
+        HMONITOR mon = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi; mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(mon, &mi)) {
+            MINMAXINFO *mm = (MINMAXINFO *)l;
+            mm->ptMaxPosition.x = mi.rcWork.left - mi.rcMonitor.left;
+            mm->ptMaxPosition.y = mi.rcWork.top - mi.rcMonitor.top;
+            mm->ptMaxSize.x = mi.rcWork.right - mi.rcWork.left;
+            mm->ptMaxSize.y = mi.rcWork.bottom - mi.rcWork.top;
+        }
+        return 0;
+    }
     case WM_SIZE: resize_webview(); InvalidateRect(h, NULL, FALSE); return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps);
@@ -203,13 +224,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show) {
     wc.hInstance = hInst;
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
     wc.hbrBackground = CreateSolidBrush(RGB(10,10,12));
-    wc.lpszClassName = L"GymFitShell";
+    wc.lpszClassName = APP_CLASS_DEF;
     wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
     wc.hIconSm = wc.hIcon;
     RegisterClassExW(&wc);
-    HWND win = CreateWindowExW(0, L"GymFitShell", APP_TITLE, WS_OVERLAPPEDWINDOW,
+    HWND win = CreateWindowExW(0, APP_CLASS_DEF, APP_TITLE, WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT, 1440, 900, NULL, NULL, hInst, NULL);
-    ShowWindow(win, show ? show : SW_SHOWMAXIMIZED);
+    ShowWindow(win, (show == SW_SHOWMINIMIZED || show == SW_SHOWMINNOACTIVE) ? show : SW_SHOWNORMAL);
     UpdateWindow(win);
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
