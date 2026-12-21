@@ -295,7 +295,7 @@ static void paint(HWND h) {
     PAINTSTRUCT ps;
     HDC dc = BeginPaint(h, &ps);
     HDC mem = CreateCompatibleDC(dc);
-    HBITMAP bmp = CreateCompatibleBitmap(dc, CW, CH);
+    HBITMAP bmp = CreateCompatibleBitmap(dc, CW, CH + TITLE_H);
     HGDIOBJ ob = SelectObject(mem, bmp);
     RECT all = { 0, 0, CW, CH + TITLE_H };
     HBRUSH bg = CreateSolidBrush(C_BG);
