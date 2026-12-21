@@ -202,7 +202,9 @@ jobs:
           $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222 --remote-allow-origins=*"
           $env:PUPPETEER_SKIP_DOWNLOAD = "1"
           Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
-          Start-Sleep -Seconds 2
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 3
+          Write-Host "env arg = $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
           $p = Start-Process -FilePath (Join-Path $env:LOCALAPPDATA "GymFit\GymFit.exe") -PassThru
           Start-Sleep -Seconds 20
           Write-Host "== webview2 processes =="
