@@ -194,6 +194,32 @@ jobs:
           $gc.Dispose(); $crop.Dispose(); $g.Dispose(); $bmp.Dispose()
           Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | Select-Object Name,Length | Format-Table
 
+      - name: Walk every screen inside the real Windows shell (WebView2 devtools)
+        shell: pwsh
+        env:
+          GYM_TEST_SERIAL: SHO-7EJ4-VQ7K-RVGE
+        run: |
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
+          $env:PUPPETEER_SKIP_DOWNLOAD = "1"
+          Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          $p = Start-Process -FilePath (Join-Path $env:LOCALAPPDATA "GymFit\GymFit.exe") -PassThru
+          Start-Sleep -Seconds 25
+          npm i puppeteer-core@21 --no-audit --no-fund --silent 2>&1 | Select-Object -Last 2
+          node walk-win.js
+          if (!(Test-Path walk-win.json)) { Write-Host "WALK FAILED"; exit 1 }
+          Get-Content walk-win.json
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          try { (New-Object -ComObject WScript.Shell).AppActivate($p.Id) | Out-Null } catch {}
+          Start-Sleep -Seconds 2
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\shot-win-99-fullscreen.png")
+          $g.Dispose(); $bmp.Dispose()
+          Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
+
       - name: Portable admin panel (no install, no browser chrome)
         shell: pwsh
         run: |
@@ -225,6 +251,7 @@ jobs:
           path: |
             shot-*.png
             setup-log.txt
+            walk-win.json
 
       - name: Release
         if: github.ref == 'refs/heads/main'
