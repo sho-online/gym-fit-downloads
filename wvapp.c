@@ -7,14 +7,14 @@
 #include "WebView2.h"
 
 static const wchar_t *APP_URL = L"https://gym-fit.nada3tia-1100.workers.dev";
-static const wchar_t *APP_TITLE = L"شو جيم فِت";
+static const wchar_t *APP_TITLE = L"شو جيم فيت — إدارة الجيم";
+#define BAR_H 40
 static ICoreWebView2Controller *g_ctrl = NULL;
 static ICoreWebView2 *g_web = NULL;
 static HWND g_hwnd = NULL;
 static int g_ready = 0;
 static int g_max = 0;
 static int g_hot = 0; /* 0 none, 1 min, 2 max, 3 close */
-#define BAR_H 40
 #define BTN_W 46
 
 static void btn_rects(HWND h, RECT *mn, RECT *mx, RECT *cl) {
@@ -64,7 +64,9 @@ static void draw_bar(HWND h, HDC dc) {
 static void resize_webview(void) {
     if (!g_ctrl) return;
     RECT rc; GetClientRect(g_hwnd, &rc);
-    g_ctrl->lpVtbl->put_Bounds(g_ctrl, rc);
+    RECT wv = { 0, BAR_H, rc.right, rc.bottom };
+    if (wv.bottom < BAR_H) wv.bottom = BAR_H;
+    g_ctrl->lpVtbl->put_Bounds(g_ctrl, wv);
 }
 
 /* ---- environment handler ---- */
@@ -176,6 +178,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             SetTextColor(dc, RGB(244,244,245));
             HFONT f = CreateFontW(-22, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
             HGDIOBJ old = SelectObject(dc, f);
+            rc.top = BAR_H;
             DrawTextW(dc, L"بيحمّل شو جيم فِت…", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             SelectObject(dc, old); DeleteObject(f);
         }
