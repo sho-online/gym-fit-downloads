@@ -50,10 +50,24 @@ jobs:
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
             [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
             [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L,T,R,B; }
             [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X,Y; }
           }
           "@
+          function ShotWin($h, $name) {
+            $r = New-Object W+RECT
+            [W]::GetWindowRect($h, [ref]$r) | Out-Null
+            $wd = $r.R - $r.L; $ht = $r.B - $r.T
+            $bmp = New-Object System.Drawing.Bitmap $wd, $ht
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $hdc = $g.GetHdc()
+            [W]::PrintWindow($h, $hdc, 2) | Out-Null
+            $g.ReleaseHdc($hdc)
+            $bmp.Save("$PWD\$name")
+            $g.Dispose(); $bmp.Dispose()
+          }
           function Shot($name) {
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
@@ -87,19 +101,19 @@ jobs:
           $o.X = 0; $o.Y = 0
           [W]::ClientToScreen($h, [ref]$o) | Out-Null
           Write-Host "wizard window: $($r.L),$($r.T) - $($r.R),$($r.B) client origin=$($o.X),$($o.Y) title=$($p.MainWindowTitle)"
-          Shot "shot-1-welcome.png"
+          ShotWin $h "shot-1-welcome.png"
 
           # التالي -> مكان التثبيت (بالكيبورد)
           $sh.AppActivate($p.Id) | Out-Null
           Start-Sleep -Milliseconds 300
           [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
           Start-Sleep -Milliseconds 700
-          Shot "shot-2-location.png"
+          ShotWin $h "shot-2-location.png"
 
           # تثبيت -> التقدم
           [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
           Start-Sleep -Milliseconds 600
-          Shot "shot-3-progress.png"
+          ShotWin $h "shot-3-progress.png"
 
           # استنى صفحة الخلاصة
           $ok = $false
@@ -110,7 +124,7 @@ jobs:
             if ($ok -and $i -ge 6) { break }
           }
           Start-Sleep -Seconds 1
-          Shot "shot-4-finish.png"
+          ShotWin $h "shot-4-finish.png"
 
           Write-Host "== setup log =="
           if (Test-Path setup-log.txt) { Get-Content setup-log.txt }
@@ -143,6 +157,9 @@ jobs:
           Start-Sleep -Seconds 30
           $p.Refresh()
           Write-Host "app title: $($p.MainWindowTitle)"
+          [W]::ShowWindow($p.MainWindowHandle, 3) | Out-Null
+          [W]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+          Start-Sleep -Seconds 2
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           $g = [System.Drawing.Graphics]::FromImage($bmp)
