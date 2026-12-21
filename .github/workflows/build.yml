@@ -309,7 +309,7 @@ jobs:
           if (Test-Path $wv) { Rename-Item $wv $off -ErrorAction SilentlyContinue; Write-Host "system WebView2 disabled" }
           Start-Sleep -Seconds 1
           $p = Start-Process -FilePath ".\GymFit-Admin-Portable.exe" -PassThru
-          Start-Sleep -Seconds 90
+          Start-Sleep -Seconds 150
           $p.Refresh()
           Write-Host "admin title: $($p.MainWindowTitle) exited=$($p.HasExited)"
           try { (New-Object -ComObject WScript.Shell).AppActivate($p.Id) | Out-Null } catch {}

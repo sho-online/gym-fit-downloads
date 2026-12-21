@@ -95,7 +95,7 @@ static int prepare_runtime(void) {
         wchar_t base[MAX_PATH], cab[MAX_PATH];
         if (!GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH)) GetTempPathW(MAX_PATH, base);
         _snwprintf(probe, MAX_PATH, L"%s\\%s\\runtime", base, APP_DATA_DEF); probe[MAX_PATH-1]=0;
-        CreateDirectoryW(probe, NULL);
+        ensure_dir(probe);
         _snwprintf(cab, MAX_PATH, L"%s\\webview2.cab", probe); cab[MAX_PATH-1]=0;
         int wrote = payload_write(cab);
         int exp = 0;

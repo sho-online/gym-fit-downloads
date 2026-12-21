@@ -57,9 +57,19 @@ static int payload_write(const wchar_t *dst) {
     return ok;
 }
 
+/* ينشئ المسار كله (المجلدات الأب كمان) */
+static void ensure_dir(const wchar_t *path) {
+    wchar_t tmp[MAX_PATH];
+    wcsncpy(tmp, path, MAX_PATH - 1); tmp[MAX_PATH - 1] = 0;
+    for (wchar_t *p = tmp + 1; *p; p++) {
+        if (*p == L'\\') { *p = 0; CreateDirectoryW(tmp, NULL); *p = L'\\'; }
+    }
+    CreateDirectoryW(tmp, NULL);
+}
+
 /* فك ضغط cab بمجلد معيّن باستخدام expand.exe (موجود في ويندوز) */
 static int expand_cab(const wchar_t *cab, const wchar_t *destDir) {
-    CreateDirectoryW(destDir, NULL);
+    ensure_dir(destDir);
     wchar_t cmd[1600];
     _snwprintf(cmd, 1600, L"\"%s\\expand.exe\" \"%s\" -F:* \"%s\"", L"C:\\Windows\\System32", cab, destDir);
     cmd[1599] = 0;
