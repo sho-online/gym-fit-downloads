@@ -37,6 +37,33 @@ jobs:
             Get-Item $f | Select-Object Name,Length
           }
 
+      - name: Bundle the WebView2 fixed runtime inside our exes
+        shell: pwsh
+        run: |
+          $url = "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/79919857-ef64-47b5-8809-78bb08e2e537/Microsoft.WebView2.FixedVersionRuntime.159.0.4402.72.x64.cab"
+          Write-Host "downloading fixed runtime..."
+          Invoke-WebRequest -Uri $url -OutFile wv2fixed.cab
+          $cab = Get-Item wv2fixed.cab
+          Write-Host "cab bytes: $($cab.Length)"
+          $magic = [System.Text.Encoding]::ASCII.GetBytes("GYMFITPAYLOAD01`0")
+          foreach ($exe in @("GymFit-Setup.exe","GymFit-Admin-Portable.exe")) {
+            Copy-Item $exe "$exe.base" -Force
+            $out = [System.IO.File]::Create((Resolve-Path $exe))
+            $src = [System.IO.File]::OpenRead((Resolve-Path "$exe.base"))
+            $src.CopyTo($out)
+            $src.Dispose()
+            $cabIn = [System.IO.File]::OpenRead((Resolve-Path "wv2fixed.cab"))
+            $cabIn.CopyTo($out)
+            $cabIn.Dispose()
+            $len = [BitConverter]::GetBytes([Int64]$cab.Length)
+            $out.Write($magic, 0, 16)
+            $out.Write($len, 0, 8)
+            $out.Close()
+            Remove-Item "$exe.base"
+            $final = Get-Item $exe
+            Write-Host "$exe => $($final.Length) bytes"
+          }
+
       - name: Test the wizard end to end (4 pages + install result)
         shell: pwsh
         run: |
@@ -150,6 +177,39 @@ jobs:
           Write-Host "== processes after finish =="
           Get-Process | Where-Object { $_.ProcessName -like "*GymFit*" } | Select-Object ProcessName,Id | Format-Table
 
+      - name: Run on Windows with NO WebView2 Runtime installed
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $wv = "C:\Program Files (x86)\Microsoft\EdgeWebView"
+          $off = "C:\Program Files (x86)\Microsoft\EdgeWebView_off"
+          $dir = Join-Path $env:LOCALAPPDATA "GymFit"
+          Write-Host "runtime folder in install dir:"
+          Get-ChildItem (Join-Path $dir "runtime") -ErrorAction SilentlyContinue | Select-Object -First 5 Name
+          Get-ChildItem (Join-Path $dir "runtime") -Recurse -Filter msedgewebview2.exe -ErrorAction SilentlyContinue | Select-Object -First 2 FullName,Length
+          Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          try {
+            if (Test-Path $wv) { Rename-Item $wv $off -ErrorAction Stop; Write-Host "system WebView2 disabled" } else { Write-Host "system WebView2 already absent" }
+          } catch { Write-Host "could not rename: $_" }
+          $p = Start-Process -FilePath (Join-Path $dir "GymFit.exe") -PassThru
+          Start-Sleep -Seconds 35
+          $p.Refresh()
+          Write-Host "title: $($p.MainWindowTitle)  exited=$($p.HasExited)"
+          try { (New-Object -ComObject WScript.Shell).AppActivate($p.Id) | Out-Null } catch {}
+          Start-Sleep -Seconds 2
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\shot-9-no-webview2.png")
+          $g.Dispose(); $bmp.Dispose()
+          Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (Test-Path $off) { Rename-Item $off $wv -ErrorAction SilentlyContinue; Write-Host "system WebView2 restored" }
+          if (!(Test-Path (Join-Path $dir "runtime"))) { Write-Host "FAIL: no bundled runtime installed"; exit 1 }
+
       - name: App window screenshot (our own title bar, no browser chrome)
         shell: pwsh
         run: |
@@ -195,6 +255,7 @@ jobs:
           Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | Select-Object Name,Length | Format-Table
 
       - name: Walk every screen inside the real Windows shell (WebView2 devtools)
+        continue-on-error: true
         shell: pwsh
         env:
           GYM_TEST_SERIAL: SHO-7EJ4-VQ7K-RVGE

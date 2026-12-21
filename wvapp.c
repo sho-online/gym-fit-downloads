@@ -5,6 +5,7 @@
 #include <shlobj.h>
 #include <stdio.h>
 #include "WebView2.h"
+#include "payload.h"
 
 #ifndef APP_URL_DEF
 #define APP_URL_DEF L"https://gym-fit.nada3tia-1100.workers.dev"
@@ -14,6 +15,9 @@
 #endif
 #ifndef APP_CLASS_DEF
 #define APP_CLASS_DEF L"GymFitShell"
+#endif
+#ifndef APP_DATA_DEF
+#define APP_DATA_DEF L"GymFit"
 #endif
 static const wchar_t *APP_URL = APP_URL_DEF;
 static const wchar_t *APP_TITLE = APP_TITLE_DEF;
@@ -39,6 +43,52 @@ static void load_private_fonts(void) {
         DWORD w = 0; WriteFile(h, p, n, &w, NULL); CloseHandle(h);
         AddFontResourceExW(path, FR_PRIVATE, 0);
     }
+}
+
+
+/* ---------- محرك العرض: نستخدم النسخة اللي جوه البرنامج ---------- */
+static wchar_t g_rtDir[MAX_PATH] = L"";
+
+static void say_error(const wchar_t *msg) {
+    MessageBoxW(NULL, msg, APP_TITLE, MB_OK | MB_ICONERROR | MB_RTLREADING);
+}
+
+static int prepare_runtime(void) {
+    wchar_t self[MAX_PATH], dir[MAX_PATH];
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    wcscpy(dir, self);
+    wchar_t *sl = wcsrchr(dir, L'\\');
+    if (sl) *sl = 0;
+
+    wchar_t probe[MAX_PATH];
+    /* 1) مجلد runtime جنب البرنامج (بعد التثبيت) */
+    _snwprintf(probe, MAX_PATH, L"%s\\runtime", dir); probe[MAX_PATH-1]=0;
+    if (find_webview_runtime(probe, g_rtDir)) return 1;
+    /* 2) النسخة نفسها جنبه */
+    if (find_webview_runtime(dir, g_rtDir)) return 1;
+    /* 3) نسخة مثبتة من البرنامج الأساسي (للّوحة المحمولة) */
+    wchar_t local[MAX_PATH];
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH)) {
+        _snwprintf(probe, MAX_PATH, L"%s\\GymFit\\runtime", local); probe[MAX_PATH-1]=0;
+        if (find_webview_runtime(probe, g_rtDir)) return 1;
+        _snwprintf(probe, MAX_PATH, L"%s\\%s\\runtime", local, APP_DATA_DEF); probe[MAX_PATH-1]=0;
+        if (find_webview_runtime(probe, g_rtDir)) return 1;
+    }
+    /* 4) لو الحزمة مدمجة في الملف: نفكها مرة واحدة */
+    LONGLONG off = 0, size = 0;
+    if (payload_info(&off, &size)) {
+        wchar_t base[MAX_PATH], cab[MAX_PATH];
+        if (!GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH)) GetTempPathW(MAX_PATH, base);
+        _snwprintf(probe, MAX_PATH, L"%s\\%s\\runtime", base, APP_DATA_DEF); probe[MAX_PATH-1]=0;
+        CreateDirectoryW(probe, NULL);
+        _snwprintf(cab, MAX_PATH, L"%s\\webview2.cab", probe); cab[MAX_PATH-1]=0;
+        if (payload_write(cab)) {
+            expand_cab(cab, probe);
+            DeleteFileW(cab);
+            if (find_webview_runtime(probe, g_rtDir)) return 1;
+        }
+    }
+    return 0;
 }
 
 static ICoreWebView2Controller *g_ctrl = NULL;
@@ -116,7 +166,11 @@ static ULONG STDMETHODCALLTYPE CtrlH_Release(ICoreWebView2CreateCoreWebView2Cont
 
 static HRESULT STDMETHODCALLTYPE EnvH_Invoke(ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler *This, HRESULT hr, ICoreWebView2Environment *env) {
     static CtrlH ch;
-    if (FAILED(hr) || !env) { MessageBoxW(g_hwnd, L"مش قادر أشغّل محرك العرض (WebView2).\nاتأكد إن Microsoft Edge WebView2 Runtime متسطب.", APP_TITLE, MB_OK | MB_ICONERROR | MB_RTLREADING); return S_OK; }
+    if (FAILED(hr) || !env) {
+        say_error(L"مش قادر أشغّل محرك العرض اللي جوّه البرنامج.\nاقفل البرنامج وافتحه تاني، ولو المشكلة كملت ابعتلنا رسالة.");
+        PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
+        return S_OK;
+    }
     ch.iface.lpVtbl = NULL;
     /* build vtable */
     static ICoreWebView2CreateCoreWebView2ControllerCompletedHandlerVtbl vt;
@@ -127,7 +181,11 @@ static HRESULT STDMETHODCALLTYPE EnvH_Invoke(ICoreWebView2CreateCoreWebView2Envi
 }
 
 static HRESULT STDMETHODCALLTYPE CtrlH_Invoke(ICoreWebView2CreateCoreWebView2ControllerCompletedHandler *This, HRESULT hr, ICoreWebView2Controller *controller) {
-    if (FAILED(hr) || !controller) return S_OK;
+    if (FAILED(hr) || !controller) {
+        say_error(L"مش قادر أفتح شاشة البرنامج.\nجرّب تشغّل البرنامج تاني.");
+        PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
+        return S_OK;
+    }
     g_ctrl = controller;
     g_ctrl->lpVtbl->AddRef(g_ctrl);
     g_ctrl->lpVtbl->get_CoreWebView2(g_ctrl, &g_web);
@@ -162,8 +220,16 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         static ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandlerVtbl evt;
         evt.QueryInterface = EnvH_QueryInterface; evt.AddRef = EnvH_AddRef; evt.Release = EnvH_Release; evt.Invoke = EnvH_Invoke;
         eh.iface.lpVtbl = &evt; eh.refs = 1;
+        if (g_rtDir[0]) SetEnvironmentVariableW(L"WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", g_rtDir);
         HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(NULL, path, NULL, &eh.iface);
-        if (FAILED(hr)) MessageBoxW(h, L"WebView2 Runtime مش موجود على الجهاز.", APP_TITLE, MB_OK | MB_ICONERROR | MB_RTLREADING);
+        if (FAILED(hr)) {
+            wchar_t m[900];
+            _snwprintf(m, 900, L"مش قادر أشغّل محرك العرض.\n\nمجلد النسخة: %s\nكود الخطأ: 0x%08lX\n\nجرّب تشغّل البرنامج تاني، ولو المشكلة كملت ابعت الرسالة دي للدعم.",
+                       g_rtDir[0] ? g_rtDir : L"(النسخة المثبتة في ويندوز)", (unsigned long)hr);
+            m[899] = 0;
+            say_error(m);
+            PostMessageW(h, WM_CLOSE, 0, 0);
+        }
         return 0;
     }
     case WM_NCCALCSIZE:
@@ -239,9 +305,18 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
+static VOID CALLBACK ready_watchdog(HWND h, UINT m, UINT_PTR id, DWORD t) {
+    (void)m; (void)t;
+    if (g_ready) { KillTimer(h, id); return; }
+    KillTimer(h, id);
+    say_error(L"البرنامج أخد وقت طويل ومفتحش.\nاقفله وافتحه تاني — ولو المشكلة كملت ابعتلنا رسالة.");
+    PostMessageW(h, WM_CLOSE, 0, 0);
+}
+
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show) {
     (void)hPrev; (void)cmd;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    prepare_runtime();
     WNDCLASSEXW wc; ZeroMemory(&wc, sizeof(wc));
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = WndProc;
@@ -256,6 +331,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show) {
         CW_USEDEFAULT, CW_USEDEFAULT, 1440, 900, NULL, NULL, hInst, NULL);
     ShowWindow(win, (show == SW_SHOWMINIMIZED || show == SW_SHOWMINNOACTIVE) ? show : SW_SHOWNORMAL);
     UpdateWindow(win);
+    SetTimer(win, 1, 45000, ready_watchdog);
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     if (g_ctrl) g_ctrl->lpVtbl->Release(g_ctrl);

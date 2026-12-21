@@ -10,6 +10,7 @@
 #include <shlguid.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include "payload.h"
 
 extern const unsigned char launcher_data[];
 extern const unsigned char launcher_end[];
@@ -258,14 +259,14 @@ static void draw_page2(HDC dc) {
     txt(dc, g_failed ? L"التثبيت وقف" : (g_installed ? L"خلصنا" : L"بيتم التثبيت…"), t, g_failed ? RGB(240, 120, 120) : C_TXT, g_f_title, DT_RIGHT | DT_SINGLELINE);
     RECT bar = { 26, 190, CW - 26, 204 };
     round_rect(dc, bar, 7, C_CARD, C_LINE);
-    int pct = g_steps_done * 100 / 3;
+    int pct = g_steps_done * 100 / 4;
     if (pct > 0) {
         RECT fill = bar; fill.right = bar.left + (bar.right - bar.left) * pct / 100;
         if (fill.right > fill.left + 4) round_rect(dc, fill, 7, C_ACCENT2, C_ACCENT2);
     }
-    const wchar_t *steps[3] = { L"نسخ ملفات البرنامج", L"عمل الاختصارات", L"تسجيل البرنامج في الجهاز" };
-    for (int i = 0; i < 3; i++) {
-        RECT row = { 26, 230 + i * 46, CW - 26, 266 + i * 46 };
+    const wchar_t *steps[4] = { L"نسخ ملفات البرنامج", L"تجهيز محرك العرض (WebView2)", L"عمل الاختصارات", L"تسجيل البرنامج في الجهاز" };
+    for (int i = 0; i < 4; i++) {
+        RECT row = { 26, 222 + i * 42, CW - 26, 256 + i * 42 };
         int done = i < g_steps_done;
         COLORREF c = done ? C_TXT : C_DIM;
         round_rect(dc, row, 10, C_CARD, C_LINE);
@@ -275,7 +276,7 @@ static void draw_page2(HDC dc) {
         txt(dc, steps[i], lbl, c, g_f_body, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     }
     if (g_failed) {
-        RECT e = { 26, 372, CW - 26, 430 };
+        RECT e = { 26, 400, CW - 26, 452 };
         txt(dc, g_err[0] ? g_err : L"حصل خطأ وأنا بكتب الملفات. جرّب تشغّل المثبت تاني.", e, RGB(240, 140, 140), g_f_small, DT_RIGHT | DT_WORDBREAK);
     }
 }
@@ -380,8 +381,32 @@ static DWORD WINAPI install_thread(LPVOID p) {
     PathRemoveFileSpecW(self);
     _snwprintf(src, MAX_PATH, L"%s\\icon.ico", self); src[MAX_PATH - 1] = 0;
     if (!CopyFileW(src, ico, FALSE)) wcscpy(ico, exe);
-    Sleep(400);
+    Sleep(300);
     PostMessageW(g_hwnd, WM_STEP, 1, 0);
+
+    /* 2: محرك العرض المدمج */
+    {
+        wchar_t rt[MAX_PATH], probe[MAX_PATH], cab[MAX_PATH], tmp[MAX_PATH];
+        _snwprintf(rt, MAX_PATH, L"%s\\runtime", g_dir); rt[MAX_PATH-1]=0;
+        int have = find_webview_runtime(rt, probe);
+        LONGLONG off = 0, size = 0;
+        if (!have && payload_info(&off, &size)) {
+            GetTempPathW(MAX_PATH, tmp);
+            _snwprintf(cab, MAX_PATH, L"%sgywebview.cab", tmp); cab[MAX_PATH-1]=0;
+            int okRt = 0;
+            if (payload_write(cab)) {
+                okRt = expand_cab(cab, rt);
+                DeleteFileW(cab);
+            }
+            if (!okRt) {
+                wcscpy(g_err, L"مش قادر أجهّز محرك العرض اللي جوّه المثبت. جرّب تشغّل المثبت تاني كمسؤول.");
+                PostMessageW(g_hwnd, WM_STEP, 99, 0);
+                CoUninitialize();
+                return 0;
+            }
+        }
+    }
+    PostMessageW(g_hwnd, WM_STEP, 2, 0);
 
     /* 2: الاختصارات */
     logf_("shortcuts: desktop=%d programs=%d", desktop_dir(desk), programs_dir(sm));
@@ -399,8 +424,8 @@ static DWORD WINAPI install_thread(LPVOID p) {
             make_shortcut(lnk, exe, ico, g_dir);
         }
     }
-    Sleep(400);
-    PostMessageW(g_hwnd, WM_STEP, 2, 0);
+    Sleep(300);
+    PostMessageW(g_hwnd, WM_STEP, 3, 0);
 
     /* 3: السجل */
     HKEY k;
@@ -421,8 +446,8 @@ static DWORD WINAPI install_thread(LPVOID p) {
         RegCloseKey(k);
     }
     wcscpy(g_exe, exe);
-    Sleep(500);
-    PostMessageW(g_hwnd, WM_STEP, 3, 0);
+    Sleep(300);
+    PostMessageW(g_hwnd, WM_STEP, 4, 0);
     CoUninitialize();
     return 0;
 }
@@ -497,7 +522,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_STEP:
         if (w == 99) { g_failed = 1; g_installing = 0; InvalidateRect(h, NULL, FALSE); return 0; }
         g_steps_done = (int)w;
-        if (g_steps_done >= 3) { g_installing = 0; g_installed = 1; g_page = 3; }
+        if (g_steps_done >= 4) { g_installing = 0; g_installed = 1; g_page = 3; }
         InvalidateRect(h, NULL, FALSE);
         return 0;
     case WM_MOUSEMOVE: {
