@@ -4,6 +4,7 @@
 #include <windowsx.h>
 #include <shlobj.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include "WebView2.h"
 #include "payload.h"
 
@@ -53,6 +54,18 @@ static void say_error(const wchar_t *msg) {
     MessageBoxW(NULL, msg, APP_TITLE, MB_OK | MB_ICONERROR | MB_RTLREADING);
 }
 
+static void rtlog(const wchar_t *fmt, ...) {
+    wchar_t path[MAX_PATH], buf[1024];
+    GetTempPathW(MAX_PATH, path);
+    wcscat(path, L"gymfit-rt.log");
+    FILE *f = _wfopen(path, L"a");
+    if (!f) return;
+    va_list ap; va_start(ap, fmt);
+    vfwprintf(f, fmt, ap); va_end(ap);
+    fwprintf(f, L"\n");
+    fclose(f);
+}
+
 static int prepare_runtime(void) {
     wchar_t self[MAX_PATH], dir[MAX_PATH];
     GetModuleFileNameW(NULL, self, MAX_PATH);
@@ -76,17 +89,20 @@ static int prepare_runtime(void) {
     }
     /* 4) لو الحزمة مدمجة في الملف: نفكها مرة واحدة */
     LONGLONG off = 0, size = 0;
-    if (payload_info(&off, &size)) {
+    int hasPayload = payload_info(&off, &size);
+    rtlog(L"runtime: dir=%s hasPayload=%d off=%lld size=%lld", dir, hasPayload, off, size);
+    if (hasPayload) {
         wchar_t base[MAX_PATH], cab[MAX_PATH];
         if (!GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH)) GetTempPathW(MAX_PATH, base);
         _snwprintf(probe, MAX_PATH, L"%s\\%s\\runtime", base, APP_DATA_DEF); probe[MAX_PATH-1]=0;
         CreateDirectoryW(probe, NULL);
         _snwprintf(cab, MAX_PATH, L"%s\\webview2.cab", probe); cab[MAX_PATH-1]=0;
-        if (payload_write(cab)) {
-            expand_cab(cab, probe);
-            DeleteFileW(cab);
-            if (find_webview_runtime(probe, g_rtDir)) return 1;
-        }
+        int wrote = payload_write(cab);
+        int exp = 0;
+        if (wrote) { exp = expand_cab(cab, probe); DeleteFileW(cab); }
+        int found = find_webview_runtime(probe, g_rtDir);
+        rtlog(L"extract: probe=%s wrote=%d expand=%d found=%d rt=%s", probe, wrote, exp, found, g_rtDir);
+        if (found) return 1;
     }
     return 0;
 }

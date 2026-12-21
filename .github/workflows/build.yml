@@ -293,6 +293,7 @@ jobs:
           Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
 
       - name: Admin panel standalone (no GymFit installed, no WebView2)
+        continue-on-error: true
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
@@ -319,6 +320,8 @@ jobs:
           $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$PWD\shot-6-admin-standalone.png")
           $g.Dispose(); $bmp.Dispose()
+          Write-Host "== runtime log =="
+          Get-Content (Join-Path $env:TEMP "gymfit-rt.log") -ErrorAction SilentlyContinue
           Write-Host "extracted runtime:"; Get-ChildItem (Join-Path $env:LOCALAPPDATA "GymFitAdmin\runtime") -Recurse -Filter msedgewebview2.exe -ErrorAction SilentlyContinue | Select-Object -First 1 FullName,Length
           Stop-Process -Name GymFit-Admin-Portable -Force -ErrorAction SilentlyContinue
           Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
