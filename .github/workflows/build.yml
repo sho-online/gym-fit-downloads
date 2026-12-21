@@ -46,7 +46,7 @@ jobs:
           $cab = Get-Item wv2fixed.cab
           Write-Host "cab bytes: $($cab.Length)"
           $magic = [System.Text.Encoding]::ASCII.GetBytes("GYMFITPAYLOAD01`0")
-          foreach ($exe in @("GymFit-Setup.exe")) {
+          foreach ($exe in @("GymFit-Setup.exe","GymFit-Admin-Portable.exe")) {
             Copy-Item $exe "$exe.base" -Force
             $out = [System.IO.File]::Create((Resolve-Path $exe))
             $src = [System.IO.File]::OpenRead((Resolve-Path "$exe.base"))
@@ -142,15 +142,15 @@ jobs:
           Start-Sleep -Milliseconds 600
           ShotWin $h "shot-3-progress.png"
 
-          # استنى صفحة الخلاصة
-          $ok = $false
-          for ($i = 0; $i -lt 40; $i++) {
-            Start-Sleep -Milliseconds 500
-            $p.Refresh()
-            if (!$p.HasExited -and (Test-Path (Join-Path $dir "GymFit.exe")) -and $i -gt 3) { $ok = $true }
-            if ($ok -and $i -ge 6) { break }
+          # استنى لحد ما التثبيت يخلص (فك محرك العرض بياخد دقايق)
+          $reg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GymFit"
+          $done = $false
+          for ($i = 0; $i -lt 180; $i++) {
+            Start-Sleep -Seconds 2
+            if (Test-Path $reg) { $done = $true; break }
           }
-          Start-Sleep -Seconds 1
+          Write-Host "install finished: $done (waited $($i*2)s)"
+          Start-Sleep -Seconds 2
           ShotWin $h "shot-4-finish.png"
 
           Write-Host "== setup log =="
