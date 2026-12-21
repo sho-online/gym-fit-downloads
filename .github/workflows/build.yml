@@ -76,6 +76,8 @@ jobs:
 
           $p = Start-Process -FilePath ".\GymFit-Setup.exe" -PassThru
           Start-Sleep -Seconds 4
+          $sh = New-Object -ComObject WScript.Shell
+          $sh.AppActivate($p.Id) | Out-Null
           $p.Refresh()
           $h = $p.MainWindowHandle
           if ($h -eq 0) { Write-Host "FAIL: no wizard window"; exit 1 }
@@ -88,7 +90,7 @@ jobs:
           Shot "shot-1-welcome.png"
 
           # التالي -> مكان التثبيت (بالكيبورد)
-          [W]::SetForegroundWindow($h) | Out-Null
+          $sh.AppActivate($p.Id) | Out-Null
           Start-Sleep -Milliseconds 300
           [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
           Start-Sleep -Milliseconds 700
@@ -124,7 +126,7 @@ jobs:
           if (Test-Path $k) { Get-ItemProperty $k | Select-Object DisplayName,DisplayVersion,InstallLocation,UninstallString | Format-List } else { Write-Host "MISSING REG"; exit 1 }
 
           # إنهاء -> البرنامج يفتح
-          [W]::SetForegroundWindow($h) | Out-Null
+          $sh.AppActivate($p.Id) | Out-Null
           Start-Sleep -Milliseconds 300
           [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
           Start-Sleep -Seconds 3
