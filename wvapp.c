@@ -18,6 +18,29 @@
 static const wchar_t *APP_URL = APP_URL_DEF;
 static const wchar_t *APP_TITLE = APP_TITLE_DEF;
 #define BAR_H 40
+
+/* خط عربي جوّه البرنامج نفسه — مش معتمدين على خطوط الويندوز */
+static void load_private_fonts(void) {
+    const int ids[2] = { 2, 3 };
+    const wchar_t *names[2] = { L"gymfit_r.ttf", L"gymfit_b.ttf" };
+    wchar_t dir[MAX_PATH];
+    GetTempPathW(MAX_PATH, dir);
+    for (int i = 0; i < 2; i++) {
+        HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(ids[i]), RT_RCDATA);
+        if (!r) continue;
+        DWORD n = SizeofResource(NULL, r);
+        HGLOBAL g = LoadResource(NULL, r);
+        void *p = g ? LockResource(g) : NULL;
+        if (!p || !n) continue;
+        wchar_t path[MAX_PATH];
+        _snwprintf(path, MAX_PATH, L"%s%s", dir, names[i]); path[MAX_PATH-1] = 0;
+        HANDLE h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        DWORD w = 0; WriteFile(h, p, n, &w, NULL); CloseHandle(h);
+        AddFontResourceExW(path, FR_PRIVATE, 0);
+    }
+}
+
 static ICoreWebView2Controller *g_ctrl = NULL;
 static ICoreWebView2 *g_web = NULL;
 static HWND g_hwnd = NULL;
@@ -51,7 +74,7 @@ static void draw_bar(HWND h, HDC dc) {
     /* الاسم */
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, RGB(240, 240, 243));
-    HFONT f = CreateFontW(-15, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
+    HFONT f = CreateFontW(-15, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Tajawal");
     HGDIOBJ old = SelectObject(dc, f);
     RECT tr = { 10, 0, rc.right - 44, BAR_H };
     DrawTextW(dc, APP_TITLE, -1, &tr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_RTLREADING);
@@ -131,6 +154,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         g_hwnd = h;
         HICON ic = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR);
         if (ic) { SendMessageW(h, WM_SETICON, ICON_BIG, (LPARAM)ic); SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)ic); }
+        load_private_fonts();
         wchar_t ud[MAX_PATH], path[MAX_PATH];
         GetEnvironmentVariableW(L"LOCALAPPDATA", ud, MAX_PATH);
         _snwprintf(path, MAX_PATH, L"%s\\GymFit\\webview", ud); path[MAX_PATH-1]=0;
@@ -197,7 +221,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (!g_ready) {
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, RGB(244,244,245));
-            HFONT f = CreateFontW(-22, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
+            HFONT f = CreateFontW(-22, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Tajawal");
             HGDIOBJ old = SelectObject(dc, f);
             rc.top = BAR_H;
             DrawTextW(dc, L"بيحمّل شو جيم فِت…", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);

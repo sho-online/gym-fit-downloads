@@ -22,14 +22,6 @@ jobs:
           Copy-Item wv2\build\native\include\WebView2EnvironmentOptions.h .
           Copy-Item wv2\build\native\x64\WebView2LoaderStatic.lib .
 
-      - name: Install Arabic fonts (so the Arabic UI renders like a real Windows)
-        shell: pwsh
-        run: |
-          try {
-            Add-WindowsCapability -Online -Name "Language.Fonts.Arab~~~und-ARAB~0.0.1.0" -ErrorAction Stop | Out-Null
-            Write-Host "arabic fonts installed"
-          } catch { Write-Host "capability failed: $_" }
-
       - name: Build all binaries (shell, admin shell, uninstaller, wizard)
         shell: pwsh
         run: |

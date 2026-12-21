@@ -1,5 +1,7 @@
 #pragma code_page(65001)
 1 ICON "icon.ico"
+2 RCDATA "fonts/Tajawal-Regular.ttf"
+3 RCDATA "fonts/Tajawal-Bold.ttf"
 1 VERSIONINFO
 FILEVERSION 1,0,0,0
 PRODUCTVERSION 1,0,0,0

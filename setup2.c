@@ -18,6 +18,7 @@ extern const unsigned char uninst_end[];
 
 #define CW 760
 #define CH 520
+#define TITLE_H 40
 #define HEAD_H 92
 #define FOOT_H 78
 
@@ -41,6 +42,29 @@ static wchar_t g_dir[MAX_PATH];
 static wchar_t g_exe[MAX_PATH];
 static wchar_t g_err[300];
 static HFONT g_f_title = NULL, g_f_body = NULL, g_f_small = NULL, g_f_btn = NULL;
+
+
+/* خط عربي جوّه المثبت نفسه — مش معتمدين على خطوط الويندوز */
+static void load_private_fonts(void) {
+    const int ids[2] = { 2, 3 };
+    const wchar_t *names[2] = { L"gymfit_r.ttf", L"gymfit_b.ttf" };
+    wchar_t dir[MAX_PATH];
+    GetTempPathW(MAX_PATH, dir);
+    for (int i = 0; i < 2; i++) {
+        HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(ids[i]), RT_RCDATA);
+        if (!r) continue;
+        DWORD n = SizeofResource(NULL, r);
+        HGLOBAL g = LoadResource(NULL, r);
+        void *p = g ? LockResource(g) : NULL;
+        if (!p || !n) continue;
+        wchar_t path[MAX_PATH];
+        _snwprintf(path, MAX_PATH, L"%s%s", dir, names[i]); path[MAX_PATH-1] = 0;
+        HANDLE h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        DWORD w = 0; WriteFile(h, p, n, &w, NULL); CloseHandle(h);
+        AddFontResourceExW(path, FR_PRIVATE, 0);
+    }
+}
 
 /* ---------- ألوان الهوية ---------- */
 static const COLORREF C_BG      = RGB(13, 13, 15);
@@ -146,6 +170,35 @@ static void draw_run_toggle(HDC dc) {
     txt(dc, L"تشغيل شو جيم فِت بعد التثبيت", tr, C_TXT, g_f_body, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 }
 
+static void title_rects(RECT *mn, RECT *cl) {
+    cl->left = 0; cl->right = 46; cl->top = 0; cl->bottom = TITLE_H;
+    mn->left = 46; mn->right = 92; mn->top = 0; mn->bottom = TITLE_H;
+}
+
+static void draw_title(HDC dc) {
+    RECT bar = { 0, 0, CW, TITLE_H };
+    HBRUSH b = CreateSolidBrush(RGB(10, 10, 12));
+    FillRect(dc, &bar, b); DeleteObject(b);
+    HPEN pen = CreatePen(PS_SOLID, 1, C_LINE);
+    HGDIOBJ op = SelectObject(dc, pen);
+    MoveToEx(dc, 0, TITLE_H - 1, NULL); LineTo(dc, CW, TITLE_H - 1);
+    SelectObject(dc, op); DeleteObject(pen);
+    HICON ic = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), IMAGE_ICON, 20, 20, LR_DEFAULTCOLOR);
+    if (ic) { DrawIconEx(dc, CW - 30, 10, ic, 20, 20, 0, NULL, DI_NORMAL); DestroyIcon(ic); }
+    RECT tr = { 10, 0, CW - 40, TITLE_H };
+    txt(dc, L"تثبيت شو جيم فِت", tr, C_DIM, g_f_small, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    RECT mn, cl; title_rects(&mn, &cl);
+    const wchar_t *gl[2] = { L"\u2715", L"\u2014" };
+    RECT rr[2]; rr[0] = cl; rr[1] = mn;
+    for (int i = 0; i < 2; i++) {
+        if (g_hover == (i == 0 ? 101 : 102)) {
+            HBRUSH hb = CreateSolidBrush(i == 0 ? RGB(196, 18, 38) : RGB(38, 38, 44));
+            FillRect(dc, &rr[i], hb); DeleteObject(hb);
+        }
+        txt(dc, gl[i], rr[i], RGB(226, 226, 230), g_f_small, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+}
+
 static void draw_head(HDC dc) {
     RECT hd = { 0, 0, CW, HEAD_H };
     HBRUSH b = CreateSolidBrush(RGB(10, 10, 12));
@@ -244,16 +297,19 @@ static void paint(HWND h) {
     HDC mem = CreateCompatibleDC(dc);
     HBITMAP bmp = CreateCompatibleBitmap(dc, CW, CH);
     HGDIOBJ ob = SelectObject(mem, bmp);
-    RECT all = { 0, 0, CW, CH };
+    RECT all = { 0, 0, CW, CH + TITLE_H };
     HBRUSH bg = CreateSolidBrush(C_BG);
     FillRect(mem, &all, bg); DeleteObject(bg);
+    draw_title(mem);
+    SetViewportOrgEx(mem, 0, TITLE_H, NULL);
     draw_head(mem);
     if (g_page == 0) draw_page0(mem);
     else if (g_page == 1) draw_page1(mem);
     else if (g_page == 2) draw_page2(mem);
     else draw_page3(mem);
     draw_foot(mem);
-    BitBlt(dc, 0, 0, CW, CH, mem, 0, 0, SRCCOPY);
+    SetViewportOrgEx(mem, 0, 0, NULL);
+    BitBlt(dc, 0, 0, CW, CH + TITLE_H, mem, 0, 0, SRCCOPY);
     SelectObject(mem, ob); DeleteObject(bmp); DeleteDC(mem);
     EndPaint(h, &ps);
 }
@@ -425,10 +481,11 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_CREATE: {
         HICON ic = (HICON)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1), IMAGE_ICON, 48, 48, LR_DEFAULTCOLOR);
         if (ic) { SendMessageW(h, WM_SETICON, ICON_BIG, (LPARAM)ic); SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)ic); }
-        g_f_title = CreateFontW(-26, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
-        g_f_body  = CreateFontW(-16, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
-        g_f_small = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
-        g_f_btn   = CreateFontW(-16, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
+        load_private_fonts();
+        g_f_title = CreateFontW(-26, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Tajawal");
+        g_f_body  = CreateFontW(-16, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Tajawal");
+        g_f_small = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Tajawal");
+        g_f_btn   = CreateFontW(-16, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, L"Tajawal");
         return 0;
     }
     case WM_ERASEBKGND: return 1;
@@ -442,6 +499,15 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_MOUSEMOVE: {
         POINT p = { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
         int old = g_hover, hit = 0;
+        if (p.y < TITLE_H) {
+            RECT mn, cl; title_rects(&mn, &cl);
+            if (PtInRect(&cl, p)) hit = 101; else if (PtInRect(&mn, p)) hit = 102;
+            if (hit != old) { g_hover = hit; InvalidateRect(h, NULL, FALSE); }
+            TRACKMOUSEEVENT tm0 = { sizeof(tm0), TME_LEAVE, h, 0 };
+            TrackMouseEvent(&tm0);
+            return 0;
+        }
+        p.y -= TITLE_H;
         int ids[5] = { ID_PRIMARY, ID_BACK, ID_CANCEL, ID_CHANGE, ID_RUN };
         for (int i = 0; i < 5; i++) {
             if (!btn_visible(ids[i])) continue;
@@ -456,6 +522,14 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_MOUSELEAVE: if (g_hover) { g_hover = 0; InvalidateRect(h, NULL, FALSE); } return 0;
     case WM_LBUTTONDOWN: {
         POINT p = { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
+        if (p.y < TITLE_H) {
+            RECT mn, cl; title_rects(&mn, &cl);
+            if (PtInRect(&cl, p)) { DestroyWindow(h); return 0; }
+            if (PtInRect(&mn, p)) { ShowWindow(h, SW_MINIMIZE); return 0; }
+            SendMessageW(h, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            return 0;
+        }
+        p.y -= TITLE_H;
         int ids[5] = { ID_PRIMARY, ID_BACK, ID_CANCEL, ID_CHANGE, ID_RUN };
         for (int i = 0; i < 5; i++) {
             if (!btn_visible(ids[i])) continue;
@@ -468,6 +542,12 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     case WM_SETCURSOR: {
         POINT p; GetCursorPos(&p); ScreenToClient(h, &p);
+        if (p.y < TITLE_H) {
+            RECT mn, cl; title_rects(&mn, &cl);
+            if (PtInRect(&cl, p) || PtInRect(&mn, p)) { SetCursor(LoadCursorW(NULL, IDC_HAND)); return TRUE; }
+            break;
+        }
+        p.y -= TITLE_H;
         int ids[5] = { ID_PRIMARY, ID_BACK, ID_CANCEL, ID_CHANGE, ID_RUN };
         for (int i = 0; i < 5; i++) {
             if (!btn_visible(ids[i])) continue;
@@ -506,10 +586,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmd, int show) {
     RegisterClassExW(&wc);
 
     int x = (GetSystemMetrics(SM_CXSCREEN) - CW) / 2;
-    int y = (GetSystemMetrics(SM_CYSCREEN) - CH) / 2;
-    if (x < 0) x = 0; if (y < 0) y = 0;
-    g_hwnd = CreateWindowExW(0, L"GymFitSetup2", L"تثبيت شو جيم فِت", WS_POPUP | WS_CAPTION | WS_SYSMENU,
-        x, y, CW, CH, NULL, NULL, hInst, NULL);
+    if (x < 0) x = 0;
+    int y = (GetSystemMetrics(SM_CYSCREEN) - (CH + TITLE_H)) / 2;
+    if (y < 0) y = 0;
+    g_hwnd = CreateWindowExW(0, L"GymFitSetup2", L"تثبيت شو جيم فِت", WS_POPUP,
+        x, y, CW, CH + TITLE_H, NULL, NULL, hInst, NULL);
     ShowWindow(g_hwnd, SW_SHOW);
     UpdateWindow(g_hwnd);
     MSG msg;
