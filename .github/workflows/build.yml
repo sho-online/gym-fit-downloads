@@ -293,6 +293,44 @@ jobs:
           if ($after -ne $before) { Write-Host "FAIL: created a shortcut"; exit 1 }
           if (!(Test-Path (Join-Path $env:LOCALAPPDATA "GymFitAdmin\runtime"))) { Write-Host "FAIL: admin did not prepare its runtime"; exit 1 }
 
+      - name: Uninstall — leftovers at 0/5/15/30/60/120s
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          $dir = Join-Path $env:LOCALAPPDATA "GymFit"
+          if (!(Test-Path $dir)) { Write-Host "FAIL: nothing installed to uninstall"; exit 1 }
+          Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          $before = Get-ChildItem $dir -Recurse -Force -ErrorAction SilentlyContinue
+          $mb = [math]::Round((($before | Measure-Object Length -Sum).Sum)/1MB,1)
+          Write-Host "installed: files=$($before.Count) mb=$mb"
+          $u = Start-Process -FilePath (Join-Path $dir "Uninstall.exe") -PassThru
+          Start-Sleep -Seconds 3
+          $sh = New-Object -ComObject WScript.Shell
+          $sh.AppActivate($u.Id) | Out-Null
+          Start-Sleep -Milliseconds 500
+          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+          Start-Sleep -Seconds 3
+          $sh.AppActivate($u.Id) | Out-Null
+          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+          Start-Sleep -Seconds 2
+          $sh.AppActivate($u.Id) | Out-Null
+          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+          $t0 = Get-Date
+          foreach ($w in 0,5,15,30,60,120) {
+            $elapsed = [int]((Get-Date) - $t0).TotalSeconds
+            if ($elapsed -lt $w) { Start-Sleep -Seconds ($w - $elapsed) }
+            if (Test-Path $dir) {
+              $items = Get-ChildItem $dir -Recurse -Force -ErrorAction SilentlyContinue
+              $mb = [math]::Round((($items | Measure-Object Length -Sum).Sum)/1MB,1)
+              Write-Host "t=$($w)s present files=$($items.Count) mb=$mb"
+            } else { Write-Host "t=$($w)s gone" }
+          }
+          if (!$u.HasExited) { Write-Host "uninstaller still running" }
+          if (Test-Path $dir) { Write-Host "FAIL: install dir still present after 120s"; exit 1 }
+          Write-Host "PASS: install dir gone"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
