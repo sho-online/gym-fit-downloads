@@ -92,17 +92,13 @@ static int prepare_runtime(void) {
     int hasPayload = payload_info(&off, &size);
     rtlog(L"runtime: dir=%s hasPayload=%d off=%lld size=%lld", dir, hasPayload, off, size);
     if (hasPayload) {
-        wchar_t base[MAX_PATH], cab[MAX_PATH];
-        if (!GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH)) GetTempPathW(MAX_PATH, base);
-        _snwprintf(probe, MAX_PATH, L"%s\\%s\\runtime", base, APP_DATA_DEF); probe[MAX_PATH-1]=0;
-        ensure_dir(probe);
-        _snwprintf(cab, MAX_PATH, L"%s\\webview2.cab", probe); cab[MAX_PATH-1]=0;
-        int wrote = payload_write(cab);
-        int exp = 0;
-        if (wrote) { exp = expand_cab(cab, probe); DeleteFileW(cab); }
-        int found = find_webview_runtime(probe, g_rtDir);
-        rtlog(L"extract: probe=%s wrote=%d expand=%d found=%d rt=%s", probe, wrote, exp, found, g_rtDir);
-        if (found) return 1;
+        /* الحزمة المدمجة هي الـbootstrapper: بينزّل مكوّن WebView2 من مايكروسوفت مرة واحدة */
+        int code = -1;
+        int before = webview2_evergreen_present();
+        int ran = payload_run_bootstrapper(&code);
+        int after = webview2_evergreen_present();
+        rtlog(L"bootstrapper: present_before=%d ran=%d code=%d present_after=%d", before, ran, code, after);
+        if (after) return 0;   /* الـloader بيلاقي النسخة من الريجستري */
     }
     return 0;
 }
