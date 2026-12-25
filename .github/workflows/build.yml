@@ -37,32 +37,28 @@ jobs:
             Get-Item $f | Select-Object Name,Length
           }
 
-      - name: Bundle the WebView2 fixed runtime inside our exes
+      - name: Bundle the WebView2 evergreen bootstrapper inside our exes
         shell: pwsh
         run: |
-          $url = "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/79919857-ef64-47b5-8809-78bb08e2e537/Microsoft.WebView2.FixedVersionRuntime.159.0.4402.72.x64.cab"
-          Write-Host "downloading fixed runtime..."
-          Invoke-WebRequest -Uri $url -OutFile wv2fixed.cab
-          $cab = Get-Item wv2fixed.cab
-          Write-Host "cab bytes: $($cab.Length)"
-          $magic = [System.Text.Encoding]::ASCII.GetBytes("GYMFITPAYLOAD01`0")
+          # ~1.9 MB بدل 437 MB: بينزّل الـruntime من مايكروسوفت وقت التثبيت لو مش موجود
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile wv2boot.exe
+          $boot = Get-Item wv2boot.exe
+          Write-Host "bootstrapper bytes: $($boot.Length)"
+          $magic = [System.Text.Encoding]::ASCII.GetBytes("GYMFITPAYLOAD02`0")
           foreach ($exe in @("GymFit-Setup.exe","GymFit-Admin-Portable.exe")) {
             Copy-Item $exe "$exe.base" -Force
             $out = [System.IO.File]::Create((Resolve-Path $exe))
             $src = [System.IO.File]::OpenRead((Resolve-Path "$exe.base"))
-            $src.CopyTo($out)
-            $src.Dispose()
-            $cabIn = [System.IO.File]::OpenRead((Resolve-Path "wv2fixed.cab"))
-            $cabIn.CopyTo($out)
-            $cabIn.Dispose()
-            $len = [BitConverter]::GetBytes([Int64]$cab.Length)
-            $out.Write($magic, 0, 16)
-            $out.Write($len, 0, 8)
-            $out.Close()
+            $src.CopyTo($out); $src.Dispose()
+            $b = [System.IO.File]::OpenRead((Resolve-Path "wv2boot.exe"))
+            $b.CopyTo($out); $b.Dispose()
+            $len = [BitConverter]::GetBytes([Int64]$boot.Length)
+            $out.Write($magic, 0, 16); $out.Write($len, 0, 8); $out.Close()
             Remove-Item "$exe.base"
             $final = Get-Item $exe
             Write-Host "$exe => $($final.Length) bytes"
           }
+          @("setup_bytes=$((Get-Item 'GymFit-Setup.exe').Length)","admin_bytes=$((Get-Item 'GymFit-Admin-Portable.exe').Length)","bootstrapper_bytes=$($boot.Length)") | Tee-Object -FilePath sizes.txt
 
       - name: Test the wizard end to end (4 pages + install result)
         shell: pwsh
@@ -177,22 +173,19 @@ jobs:
           Write-Host "== processes after finish =="
           Get-Process | Where-Object { $_.ProcessName -like "*GymFit*" } | Select-Object ProcessName,Id | Format-Table
 
-      - name: Run on Windows with NO WebView2 Runtime installed
+      - name: Run with the evergreen WebView2 runtime (no local runtime folder)
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          $wv = "C:\Program Files (x86)\Microsoft\EdgeWebView"
-          $off = "C:\Program Files (x86)\Microsoft\EdgeWebView_off"
           $dir = Join-Path $env:LOCALAPPDATA "GymFit"
-          Write-Host "runtime folder in install dir:"
-          Get-ChildItem (Join-Path $dir "runtime") -ErrorAction SilentlyContinue | Select-Object -First 5 Name
-          Get-ChildItem (Join-Path $dir "runtime") -Recurse -Filter msedgewebview2.exe -ErrorAction SilentlyContinue | Select-Object -First 2 FullName,Length
+          Write-Host "local runtime folder (must be absent now): $(Test-Path (Join-Path $dir 'runtime'))"
+          $app = "C:\Program Files (x86)\Microsoft\EdgeWebView\Application\msedgewebview2.exe"
+          Write-Host "evergreen runtime installed by the setup: $(Test-Path $app)"
+          if (!(Test-Path $app)) { Write-Host "FAIL: the setup did not install the WebView2 runtime"; exit 1 }
+          if (Test-Path (Join-Path $dir "runtime")) { Write-Host "FAIL: a local runtime folder was created"; exit 1 }
           Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
           Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 2
-          try {
-            if (Test-Path $wv) { Rename-Item $wv $off -ErrorAction Stop; Write-Host "system WebView2 disabled" } else { Write-Host "system WebView2 already absent" }
-          } catch { Write-Host "could not rename: $_" }
           $p = Start-Process -FilePath (Join-Path $dir "GymFit.exe") -PassThru
           Start-Sleep -Seconds 35
           $p.Refresh()
@@ -203,12 +196,13 @@ jobs:
           $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           $g = [System.Drawing.Graphics]::FromImage($bmp)
           $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $bmp.Save("$PWD\shot-9-no-webview2.png")
+          $bmp.Save("$PWD\shot-9-evergreen.png")
           $g.Dispose(); $bmp.Dispose()
+          if ($p.HasExited) { Write-Host "FAIL: the app exited"; exit 1 }
+          if (!$p.MainWindowTitle) { Write-Host "FAIL: the app opened no window"; exit 1 }
           Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
           Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-          if (Test-Path $off) { Rename-Item $off $wv -ErrorAction SilentlyContinue; Write-Host "system WebView2 restored" }
-          if (!(Test-Path (Join-Path $dir "runtime"))) { Write-Host "FAIL: no bundled runtime installed"; exit 1 }
+          Write-Host "evergreen path OK"
 
       - name: App window screenshot (our own title bar, no browser chrome)
         shell: pwsh
@@ -291,7 +285,7 @@ jobs:
           if (Test-Path $dirOff) { Rename-Item $dirOff $dir -ErrorAction SilentlyContinue }
           $after = (Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk).Count
           if ($after -ne $before) { Write-Host "FAIL: created a shortcut"; exit 1 }
-          if (!(Test-Path (Join-Path $env:LOCALAPPDATA "GymFitAdmin\runtime"))) { Write-Host "FAIL: admin did not prepare its runtime"; exit 1 }
+          Write-Host "admin window title: $($p.MainWindowTitle) exited=$($p.HasExited)"
 
       - uses: actions/upload-artifact@v4
         if: always()
