@@ -179,9 +179,11 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
           $dir = Join-Path $env:LOCALAPPDATA "GymFit"
           Write-Host "local runtime folder (must be absent now): $(Test-Path (Join-Path $dir 'runtime'))"
-          $app = "C:\Program Files (x86)\Microsoft\EdgeWebView\Application\msedgewebview2.exe"
-          Write-Host "evergreen runtime installed by the setup: $(Test-Path $app)"
-          if (!(Test-Path $app)) { Write-Host "FAIL: the setup did not install the WebView2 runtime"; exit 1 }
+          $appDir = "C:\Program Files (x86)\Microsoft\EdgeWebView\Application"
+          $exe = Get-ChildItem $appDir -Recurse -Filter msedgewebview2.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          $pv = (Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv
+          Write-Host "evergreen runtime: folder=$(Test-Path $appDir) exe=$($exe.FullName) pv=$pv"
+          if (!$exe -and !$pv) { Write-Host "FAIL: the setup did not install the WebView2 runtime"; exit 1 }
           if (Test-Path (Join-Path $dir "runtime")) { Write-Host "FAIL: a local runtime folder was created"; exit 1 }
           Stop-Process -Name GymFit -Force -ErrorAction SilentlyContinue
           Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
