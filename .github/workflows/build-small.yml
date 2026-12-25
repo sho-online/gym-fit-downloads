@@ -1,0 +1,140 @@
+name: build-small
+on:
+  push:
+    branches: [ small-installer ]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get WebView2 SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40" -OutFile wv2.zip
+          Expand-Archive wv2.zip -DestinationPath wv2 -Force
+          Copy-Item wv2\build\native\include\WebView2.h .
+          Copy-Item wv2\build\native\include\WebView2EnvironmentOptions.h .
+          Copy-Item wv2\build\native\x64\WebView2LoaderStatic.lib .
+
+      - name: Build all binaries
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $env:VSDEVCMD = Join-Path $vsPath "Common7\Tools\VsDevCmd.bat"
+          cmd /c build-shell.bat 2>&1 | Tee-Object -FilePath build.log
+          Get-Content build.log -Tail 25
+          foreach ($f in @("GymFit.exe","GymFit-Admin-Portable.exe","GymFit-Setup.exe")) {
+            if (!(Test-Path $f)) { Write-Host "BUILD FAILED: $f missing"; exit 1 }
+          }
+          Get-ChildItem GymFit.exe,GymFit-Admin-Portable.exe,GymFit-Setup.exe | Select-Object Name,Length
+
+      - name: Bundle the WebView2 evergreen bootstrapper (magic 02)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile wv2boot.exe
+          $boot = Get-Item wv2boot.exe
+          Write-Host "bootstrapper bytes: $($boot.Length)"
+          $magic = [System.Text.Encoding]::ASCII.GetBytes("GYMFITPAYLOAD02`0")
+          foreach ($exe in @("GymFit-Setup.exe","GymFit-Admin-Portable.exe")) {
+            Copy-Item $exe "$exe.base" -Force
+            $out = [System.IO.File]::Create((Resolve-Path $exe))
+            $src = [System.IO.File]::OpenRead((Resolve-Path "$exe.base"))
+            $src.CopyTo($out); $src.Dispose()
+            $b = [System.IO.File]::OpenRead((Resolve-Path "wv2boot.exe"))
+            $b.CopyTo($out); $b.Dispose()
+            $len = [BitConverter]::GetBytes([Int64]$boot.Length)
+            $out.Write($magic, 0, 16); $out.Write($len, 0, 8); $out.Close()
+            Remove-Item "$exe.base"
+            Write-Host "$exe => $((Get-Item $exe).Length) bytes"
+          }
+          @(
+            "bootstrapper_bytes=$($boot.Length)",
+            "setup_bytes=$((Get-Item 'GymFit-Setup.exe').Length)",
+            "admin_bytes=$((Get-Item 'GymFit-Admin-Portable.exe').Length)",
+            "setup_sha256=$((Get-FileHash 'GymFit-Setup.exe' -Algorithm SHA256).Hash.ToLower())",
+            "previous_v1035_bytes=438107052"
+          ) | Tee-Object -FilePath numbers.txt
+
+      - name: Test install with NO WebView2 on the machine
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $wv = "C:\Program Files (x86)\Microsoft\EdgeWebView"
+          $off = "C:\Program Files (x86)\Microsoft\EdgeWebView_off"
+          $dir = Join-Path $env:LOCALAPPDATA "GymFit"
+          $reg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GymFit"
+          if (Test-Path $dir) { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+          if (Test-Path $reg) { Remove-Item $reg -Recurse -Force -ErrorAction SilentlyContinue }
+          # نخفي الـruntime الموجود في الـimage ونسيب الجهاز من غير WebView2
+          $keys = @(
+            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+            "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          )
+          foreach ($k in $keys) { if (Test-Path $k) { reg export $k "$PWD\reg-backup.reg" /y | Out-Null; Remove-Item $k -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "removed $k" } }
+          if (Test-Path $wv) { Rename-Item $wv $off -ErrorAction Stop; Write-Host "system WebView2 hidden" } else { Write-Host "system WebView2 already absent" }
+          Write-Host "runtime folder now: $(Test-Path $wv)  registry now: $(Test-Path $keys[0])"
+
+          $p = Start-Process -FilePath ".\GymFit-Setup.exe" -PassThru
+          Start-Sleep -Seconds 5
+          $sh = New-Object -ComObject WScript.Shell
+          $sh.AppActivate($p.Id) | Out-Null
+          Start-Sleep -Milliseconds 400
+          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+          Start-Sleep -Milliseconds 900
+          [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $done = $false
+          for ($i = 0; $i -lt 240; $i++) {
+            Start-Sleep -Seconds 2
+            if (Test-Path $reg) { $done = $true; break }
+            if ($p.HasExited) { Write-Host "setup exited early: $($p.ExitCode)"; break }
+          }
+          $sw.Stop()
+          Write-Host "install finished: $done after $([int]$sw.Elapsed.TotalSeconds)s"
+          "install_seconds=$([int]$sw.Elapsed.TotalSeconds)" | Tee-Object -FilePath numbers.txt -Append
+          Write-Host "== setup log =="
+          if (Test-Path setup-log.txt) { Get-Content setup-log.txt }
+          Write-Host "== installed files =="
+          if (Test-Path $dir) { Get-ChildItem $dir | Select-Object Name,Length | Format-Table } else { Write-Host "MISSING DIR" }
+          "gymfit_exe_exists=$(Test-Path (Join-Path $dir 'GymFit.exe'))" | Tee-Object -FilePath numbers.txt -Append
+          "gymfit_exe_bytes=$((Get-Item (Join-Path $dir 'GymFit.exe') -ErrorAction SilentlyContinue).Length)" | Tee-Object -FilePath numbers.txt -Append
+          "runtime_dir_created=$(Test-Path (Join-Path $dir 'runtime'))" | Tee-Object -FilePath numbers.txt -Append
+          "webview2_after_install=$(Test-Path 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application')" | Tee-Object -FilePath numbers.txt -Append
+          $pv = (Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv
+          "webview2_pv=$pv" | Tee-Object -FilePath numbers.txt -Append
+          if (Test-Path (Join-Path $dir 'GymFit.exe')) {
+            $before = Get-Process | Select-Object -ExpandProperty Id
+            Start-Process -FilePath (Join-Path $dir 'GymFit.exe') | Out-Null
+            Start-Sleep -Seconds 40
+            $hit = Get-Process | Where-Object { $before -notcontains $_.Id -and $_.MainWindowTitle } | Select-Object -First 1
+            "app_window_title=$($hit.MainWindowTitle)" | Tee-Object -FilePath numbers.txt -Append
+            "app_running=$([bool]$hit)" | Tee-Object -FilePath numbers.txt -Append
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$PWD\shot-app.png"); $g.Dispose(); $bmp.Dispose()
+            Get-Process | Where-Object { $before -notcontains $_.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+          Write-Host "== runtime log =="
+          Get-Content (Join-Path $env:TEMP "gymfit-rt.log") -ErrorAction SilentlyContinue
+          if ($p -and !$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+          if (Test-Path $off) { Rename-Item $off $wv -ErrorAction SilentlyContinue; Write-Host "system WebView2 restored" }
+          Get-Content numbers.txt | Write-Host
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: small-setup
+          path: |
+            GymFit-Setup.exe
+            GymFit-Admin-Portable.exe
+            numbers.txt
+            setup-log.txt
+            shot-app.png
+            build.log
+          if-no-files-found: warn

@@ -6,7 +6,7 @@
 #include <stdio.h>
 
 /* آخر ٢٤ بايت في الملف: 16 بايت علامة + 8 بايت حجم الحزمة */
-static const unsigned char GYM_MAGIC[16] = { 'G','Y','M','F','I','T','P','A','Y','L','O','A','D','0','1','\0' };
+static const unsigned char GYM_MAGIC[16] = { 'G','Y','M','F','I','T','P','A','Y','L','O','A','D','0','2','\0' };
 
 static int payload_info(LONGLONG *offset, LONGLONG *size) {
     wchar_t self[MAX_PATH];
@@ -54,6 +54,55 @@ static int payload_write(const wchar_t *dst) {
     if (buf) free(buf);
     CloseHandle(in); CloseHandle(out);
     if (!ok) DeleteFileW(dst);
+    return ok;
+}
+
+
+/* هل محرك WebView2 (النسخة العامة evergreen) متسطب على الجهاز؟ */
+static int webview2_evergreen_present(void) {
+    const wchar_t *keys[2] = {
+        L"SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        L"SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    };
+    for (int i = 0; i < 2; i++) {
+        HKEY k;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, keys[i], 0, KEY_READ, &k) == ERROR_SUCCESS) {
+            wchar_t pv[64];
+            DWORD sz = sizeof(pv), type = 0;
+            if (RegQueryValueExW(k, L"pv", NULL, &type, (BYTE *)pv, &sz) == ERROR_SUCCESS &&
+                type == REG_SZ && pv[0] && wcscmp(pv, L"0.0.0.0") != 0) {
+                RegCloseKey(k);
+                return 1;
+            }
+            RegCloseKey(k);
+        }
+    }
+    if (GetFileAttributesW(L"C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application") != INVALID_FILE_ATTRIBUTES) return 1;
+    return 0;
+}
+
+/* يشغّل حزمة الـbootstrapper المدمجة: بتنزّل مكوّن WebView2 من مايكروسوفت مرة واحدة */
+static int payload_run_bootstrapper(int *exitCode) {
+    wchar_t tmp[MAX_PATH], dst[MAX_PATH];
+    if (!GetTempPathW(MAX_PATH, tmp)) return 0;
+    _snwprintf(dst, MAX_PATH, L"%sgywv2boot.exe", tmp); dst[MAX_PATH - 1] = 0;
+    if (!payload_write(dst)) return 0;
+    wchar_t cmd[MAX_PATH + 64];
+    _snwprintf(cmd, MAX_PATH + 64, L"\"%s\" /silent /install", dst); cmd[MAX_PATH + 63] = 0;
+    STARTUPINFOW si; PROCESS_INFORMATION pi;
+    ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
+    ZeroMemory(&pi, sizeof(pi));
+    int ok = 0;
+    if (CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, 15 * 60 * 1000);
+        DWORD code = 1;
+        GetExitCodeProcess(pi.hProcess, &code);
+        if (exitCode) *exitCode = (int)code;
+        CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+        ok = (code == 0);
+    }
+    DeleteFileW(dst);
     return ok;
 }
 

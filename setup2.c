@@ -234,7 +234,7 @@ static void draw_page0(HDC dc) {
     RECT b1 = { 26, 182, CW - 26, 240 };
     txt(dc, L"المثبت ده هيحط برنامج إدارة الجيم على الجهاز، ويعمل اختصار على الديسكتوب وفي قائمة البرامج.", b1, C_DIM, g_f_body, DT_RIGHT | DT_WORDBREAK);
     RECT b2 = { 26, 250, CW - 26, 300 };
-    txt(dc, L"دقيقة واحدة، ومش محتاج نت غير لما تفتح البرنامج.", b2, C_DIM, g_f_body, DT_RIGHT | DT_WORDBREAK);
+    txt(dc, L"دقيقة واحدة، ومحتاج نت مرة واحدة وقت التثبيت عشان ينزّل مكوّن Windows الإضافي.", b2, C_DIM, g_f_body, DT_RIGHT | DT_WORDBREAK);
     RECT card = { 26, 318, CW - 26, 402 };
     round_rect(dc, card, 12, C_CARD, C_LINE);
     RECT ct = { card.left + 18, card.top + 12, card.right - 18, card.bottom - 12 };
@@ -384,22 +384,21 @@ static DWORD WINAPI install_thread(LPVOID p) {
     Sleep(300);
     PostMessageW(g_hwnd, WM_STEP, 1, 0);
 
-    /* 2: محرك العرض المدمج */
+    /* 2: محرك العرض — بننزّل مكوّن WebView2 من مايكروسوفت مرة واحدة لو مش موجود */
     {
-        wchar_t rt[MAX_PATH], probe[MAX_PATH], cab[MAX_PATH], tmp[MAX_PATH];
+        wchar_t rt[MAX_PATH], probe[MAX_PATH];
         _snwprintf(rt, MAX_PATH, L"%s\\runtime", g_dir); rt[MAX_PATH-1]=0;
         int have = find_webview_runtime(rt, probe);
         LONGLONG off = 0, size = 0;
-        if (!have && payload_info(&off, &size)) {
-            GetTempPathW(MAX_PATH, tmp);
-            _snwprintf(cab, MAX_PATH, L"%sgywebview.cab", tmp); cab[MAX_PATH-1]=0;
-            int okRt = 0;
-            if (payload_write(cab)) {
-                okRt = expand_cab(cab, rt);
-                DeleteFileW(cab);
-            }
-            if (!okRt) {
-                wcscpy(g_err, L"مش قادر أجهّز محرك العرض اللي جوّه المثبت. جرّب تشغّل المثبت تاني كمسؤول.");
+        int hasPayload = payload_info(&off, &size);
+        logf_("runtime: local=%d payload=%d evergreen=%d", have, hasPayload, webview2_evergreen_present());
+        if (!have && !webview2_evergreen_present()) {
+            int code = -1;
+            int ran = hasPayload ? payload_run_bootstrapper(&code) : 0;
+            int after = webview2_evergreen_present();
+            logf_("runtime: bootstrapper ran=%d code=%d present_after=%d", ran, code, after);
+            if (!after) {
+                wcscpy(g_err, L"محتاج نت مرة واحدة عشان ينزّل مكوّن Windows الإضافي (WebView2). وصّل النت وجرّب تاني.");
                 PostMessageW(g_hwnd, WM_STEP, 99, 0);
                 CoUninitialize();
                 return 0;
