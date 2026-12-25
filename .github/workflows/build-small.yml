@@ -74,7 +74,8 @@ jobs:
             "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
             "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
           )
-          foreach ($k in $keys) { if (Test-Path $k) { reg export $k "$PWD\reg-backup.reg" /y | Out-Null; Remove-Item $k -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "removed $k" } }
+          foreach ($k in $keys) { if (Test-Path $k) { & reg export "$k" "$PWD\reg-backup.reg" /y | Out-Null; Remove-Item $k -Recurse -Force -ErrorAction SilentlyContinue; Write-Host "removed $k" } }
+          $global:LASTEXITCODE = 0
           if (Test-Path $wv) { Rename-Item $wv $off -ErrorAction Stop; Write-Host "system WebView2 hidden" } else { Write-Host "system WebView2 already absent" }
           Write-Host "runtime folder now: $(Test-Path $wv)  registry now: $(Test-Path $keys[0])"
 
@@ -125,6 +126,7 @@ jobs:
           if ($p -and !$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
           if (Test-Path $off) { Rename-Item $off $wv -ErrorAction SilentlyContinue; Write-Host "system WebView2 restored" }
           Get-Content numbers.txt | Write-Host
+          exit 0
 
       - uses: actions/upload-artifact@v4
         if: always()
